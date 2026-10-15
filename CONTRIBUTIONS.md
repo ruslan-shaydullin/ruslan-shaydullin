@@ -1,8 +1,22 @@
 # Selected engineering contributions
 
-Implementation notes for my upstream work in Kubernetes delivery and observability. Status checked on **9 October 2026**; the linked pull requests are the current source of truth.
+Implementation notes for my upstream work in Kubernetes delivery and observability. Status checked on **15 October 2026**; the linked pull requests are the current source of truth.
 
 [← Back to my profile](https://github.com/ruslan-shaydullin)
+
+## Flux helm-controller: rollback after a canceled health check
+
+**[fluxcd/helm-controller #1605](https://github.com/fluxcd/helm-controller/pull/1605) · merged 11 October 2026 · not yet in a release · Go**
+
+**Problem.** With the `CancelHealthCheckOnNewRevision` feature gate enabled and rollback remediation configured, a new revision canceled the running health check, and the rollback started in the same reconciliation. It applied the previous release, then waited on the already canceled interrupt context, failed with `context canceled`, and left a second failed release in Helm storage. The issue was reported by a user in [#1557](https://github.com/fluxcd/helm-controller/issues/1557).
+
+**Implementation.** Before the rollback, the reconciler checks whether the object was enqueued again and requeues instead, the same way it already handles an error from `AtomicRelease`. The canceled upgrade is still recorded as failed. The next reconciliation upgrades if the chart or values changed, and otherwise rolls back on a fresh interrupt context. Uninstall remediation is not interrupted by the cancellation, so it keeps its current behavior.
+
+**Validation in the PR.** Controller tests for rollback remediation after a new revision and after a reconcile request, a table test for uninstall remediation on install and upgrade, and a test with more canceled revisions than the history limit. Three review rounds with a Flux maintainer. The reporter tested the final build on a live cluster before the merge. A follow-up, [#1610](https://github.com/fluxcd/helm-controller/pull/1610), made two of the new tests wait for the release history, which removed a race that showed up with a 1 ms poll.
+
+**Boundary.** Resources that exist only in the canceled release stay in the cluster after the next upgrade, where the failed rollback used to remove them.
+
+[Read the changes](https://github.com/fluxcd/helm-controller/pull/1605/files)
 
 ## Helm: GnuPG keybox support for provenance verification
 
@@ -82,6 +96,14 @@ Removed temporary HTTP-client overrides from a Simple Prometheus receiver test f
 
 [Read the changes](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/49676/files)
 
+## Helm: CI lint fix for Go 1.27.2
+
+**[helm/helm #32744](https://github.com/helm/helm/pull/32744) · merged 14 October 2026 · CI only · Go tooling**
+
+The lint workflow had started to resolve Go 1.27.2, which golangci-lint v2.13.1 could not read, so the job failed in typecheck on files a PR did not touch. I reproduced it on main, confirmed v2.14.0 passes with the existing config, and bumped the version in `.github/env`. One line, no change to Helm itself.
+
+[Read the changes](https://github.com/helm/helm/pull/32744/files)
+
 ## Reproducible investigations
 
 These examples accompany my community answers. They document local investigations,
@@ -97,9 +119,12 @@ asker's deployment was fixed or that an answer was accepted.
 
 These pull requests were **open**, not merged, at the status check above:
 
-- [Argo CD #28659](https://github.com/argoproj/argo-cd/pull/28659)
-- [Argo Workflows #17115](https://github.com/argoproj/argo-workflows/pull/17115)
-- [Flux helm-controller #1605](https://github.com/fluxcd/helm-controller/pull/1605)
+- [OpenTelemetry Collector #16186](https://github.com/open-telemetry/opentelemetry-collector/pull/16186), [#16187](https://github.com/open-telemetry/opentelemetry-collector/pull/16187), [#16188](https://github.com/open-telemetry/opentelemetry-collector/pull/16188): partial receiver reload fixes
+- [cert-manager #9481](https://github.com/cert-manager/cert-manager/pull/9481): `spec.deletionPolicy` on Certificate
+- [Argo Workflows #17211](https://github.com/argoproj/argo-workflows/pull/17211): pod status finalizer release order
+- [Argo CD #28659](https://github.com/argoproj/argo-cd/pull/28659): sync selected resources from the diff panel
+- [in-toto go-witness #840](https://github.com/in-toto/go-witness/pull/840): PKCS#11 signer without cgo
+- [Helm #32743](https://github.com/helm/helm/pull/32743): CLI command registration for legacy plugins with downloaders
 
 [All my open pull requests →](https://github.com/pulls?q=is%3Apr+is%3Aopen+author%3Aruslan-shaydullin+-user%3Aruslan-shaydullin)
 
