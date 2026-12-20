@@ -1,73 +1,47 @@
 # Ruslan Shaydullin
 
-**Senior DevOps Engineer · Kubernetes, GitOps & reliability**
+**Senior DevOps Engineer** · Kubernetes, GitOps & reliability
 
-I build and operate delivery platforms for fintech systems, and contribute fixes to the tools behind them. Six years in production infrastructure; currently at **Innotech**, based in **Astana, Kazakhstan**.
+I build delivery platforms for fintech teams. I led the migration of 100+ microservices from OpenShift to Kubernetes across 10 clusters handling 15,000+ requests per second. We switched production traffic with zero downtime.
 
-[![Merged PRs in Helm](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Ahelm&label=Helm%20merged&logo=helm&color=0F1689&style=flat-square)](https://github.com/pulls?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Ahelm)
-[![Merged PRs in Flux](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Afluxcd&label=Flux%20merged&logo=flux&color=5468FF&style=flat-square)](https://github.com/pulls?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Afluxcd)
-[![Merged PRs in OpenTelemetry](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Aopen-telemetry&label=OpenTelemetry%20merged&logo=opentelemetry&color=425CC7&style=flat-square)](https://github.com/pulls?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Aopen-telemetry)
-[![Merged PRs in KubeAI](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Akubeai-project&label=KubeAI%20merged&logo=kubernetes&color=326CE5&style=flat-square)](https://github.com/pulls?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Akubeai-project)
+[LinkedIn](https://www.linkedin.com/in/ruslan-shaydullin-80030a28b) · [Email](mailto:shaydullin.r.d@outlook.com) · [Engineering notes](https://github.com/ruslan-shaydullin/ruslan-shaydullin/blob/main/CONTRIBUTIONS.md)
 
-[LinkedIn](https://www.linkedin.com/in/ruslan-shaydullin-80030a28b) · [Email](mailto:shaydullin.r.d@outlook.com) · [Contribution notes](https://github.com/ruslan-shaydullin/ruslan-shaydullin/blob/main/CONTRIBUTIONS.md)
+## Open source
 
-## Selected upstream work
+I work on failure recovery in Kubernetes controllers and on the data systems behind them. Here are five changes that shipped upstream.
 
-These changes were **merged upstream**, and the release is noted where one already ships them. Each link opens the implementation, tests, and maintainer discussion.
+| Merged change | What it fixed | Released in |
+| :--- | :--- | :--- |
+| [Argo Workflows #16905](https://github.com/argoproj/argo-workflows/pull/16905) | Archiving recovers after a database outage exhausts the retry budget, without restarting the controller. | [v4.1.8](https://github.com/argoproj/argo-workflows/releases/tag/v4.1.8) |
+| [Lance #9243](https://github.com/lance-format/lance/pull/9243) | Fixed BM25 scoring for a class of filtered searches where indexing the same documents could change the top result. | [v15.0.0](https://github.com/lance-format/lance/releases/tag/v15.0.0) |
+| [Flux helm-controller #1605](https://github.com/fluxcd/helm-controller/pull/1605) | When a new revision cancels a health check, the controller defers rollback to the next reconciliation so it can use a fresh context. | [v1.7.0](https://github.com/fluxcd/helm-controller/releases/tag/v1.7.0) |
+| [Helm #32281](https://github.com/helm/helm/pull/32281) | Helm can verify chart signatures directly against GnuPG’s file-based `pubring.kbx` keyring. | [v4.3.0](https://github.com/helm/helm/releases/tag/v4.3.0) |
+| [OpenTelemetry Collector #16188](https://github.com/open-telemetry/opentelemetry-collector/pull/16188) | Removing a shared OTLP receiver from the metrics pipeline during a partial reload no longer silently stops trace ingestion. | [v0.166.0](https://github.com/open-telemetry/opentelemetry-collector/releases/tag/v0.166.0) |
 
-| Project | What I contributed |
-| :--- | :--- |
-| **[Flux helm-controller · #1605](https://github.com/fluxcd/helm-controller/pull/1605)** | Fixed a failed rollback after a canceled health check ([#1557](https://github.com/fluxcd/helm-controller/issues/1557)). With `CancelHealthCheckOnNewRevision` enabled, rollback remediation ran on the already canceled context and left a second failed release in Helm storage. The reconciler now requeues and rolls back on a fresh context. Added tests for rollback and uninstall remediation and for history beyond the revision limit, then fixed a race in two of them in [#1610](https://github.com/fluxcd/helm-controller/pull/1610). The reporter tested the final build on a live cluster before the merge. |
-| **[Helm · #32281](https://github.com/helm/helm/pull/32281)** | Implemented Go parsing of GnuPG `pubring.kbx` keyrings for chart provenance verification, with bounds checks, malformed-input tests, and legacy-keyring compatibility. Released in Helm v4.3.0. |
-| **[OpenTelemetry Collector · #50507](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/50507)** | Finished removing the Elasticsearch exporter's deprecated `flush` and `num_workers` options, tracked since 2025 in [#42718](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/42718). Old configs are now rejected instead of being migrated automatically; added tests and a breaking changelog entry. Released in v0.162.0. |
-| **[KubeAI · #733](https://github.com/kubeai-project/kubeai/pull/733)** | Fixed the Ollama startup probe, which could pass without pulling or preloading the model ([#721](https://github.com/kubeai-project/kubeai/issues/721)). Rewrote the probe script, added regression tests that execute the generated probe, and extended the PVC end-to-end test. Released in v0.23.5. |
-| **[Flux source-controller · #2127](https://github.com/fluxcd/source-controller/pull/2127)** | Added OCI source revisions to event metadata so notification consumers can correlate artifacts with source commits; included controller tests and documentation. |
-| **[Flux CLI · #5885](https://github.com/fluxcd/flux2/pull/5885)** | Added `--add-ignore-paths` to artifact build, push, and diff commands to extend existing exclusions; covered flag combinations with tests. |
+I also co-authored a [Prometheus change](https://github.com/prometheus/prometheus/commit/09a4da8ba9953928af7b1bcc286217ceecefcb22) that lets the scrape cache reuse stored series labels after a restart. It shipped in [v3.17.0](https://github.com/prometheus/prometheus/releases/tag/v3.17.0).
 
-Also merged: a [golangci-lint upgrade for Helm CI](https://github.com/helm/helm/pull/32744) after Go 1.27.2 broke the lint job, and [test cleanup in the OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/49676). [Browse my merged pull requests →](https://github.com/pulls?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+-user%3Aruslan-shaydullin)
+[All merged PRs](https://github.com/search?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+-user%3Aruslan-shaydullin+-user%3Astratch1989&type=pullrequests) · [Open PRs](https://github.com/search?q=is%3Apr+is%3Aopen+author%3Aruslan-shaydullin+-user%3Aruslan-shaydullin+-user%3Astratch1989&type=pullrequests) · [How I reproduced and tested these fixes](https://github.com/ruslan-shaydullin/ruslan-shaydullin/blob/main/CONTRIBUTIONS.md)
 
-## In review
+[![Merged PRs in Argo](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Aargoproj&label=Argo&logo=argo&color=C44024&style=flat-square)](https://github.com/search?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Aargoproj&type=pullrequests)
+[![Merged PRs in Lance](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Alance-format&label=Lance&color=633BBC&style=flat-square)](https://github.com/search?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Alance-format&type=pullrequests)
+[![Merged PRs in Flux](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Afluxcd&label=Flux&logo=flux&color=5468FF&style=flat-square)](https://github.com/search?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Afluxcd&type=pullrequests)
+[![Merged PRs in Helm](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Ahelm&label=Helm&logo=helm&color=0F1689&style=flat-square)](https://github.com/search?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Ahelm&type=pullrequests)
+[![Merged PRs in OpenTelemetry](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Aopen-telemetry&label=OpenTelemetry&logo=opentelemetry&color=425CC7&style=flat-square)](https://github.com/search?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Aopen-telemetry&type=pullrequests)
+[![Merged PRs in KubeAI](https://img.shields.io/github/issues-search?query=author%3Aruslan-shaydullin%20is%3Apr%20is%3Amerged%20org%3Akubeai-project&label=KubeAI&logo=kubernetes&color=326CE5&style=flat-square)](https://github.com/search?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+org%3Akubeai-project&type=pullrequests)
 
-- **OpenTelemetry Collector:** three fixes for partial receiver reloads: a status leak ([#16186](https://github.com/open-telemetry/opentelemetry-collector/pull/16186)), a panic on the fallback to a full reload ([#16187](https://github.com/open-telemetry/opentelemetry-collector/pull/16187)), and receivers shared across signals that could stop trace ingestion ([#16188](https://github.com/open-telemetry/opentelemetry-collector/pull/16188)).
-- **cert-manager:** `spec.deletionPolicy` on Certificate, to choose whether the Secret is deleted with it ([#9481](https://github.com/cert-manager/cert-manager/pull/9481)).
-- **Argo Workflows:** release a deleted pod's status finalizer only after its node is persisted ([#17211](https://github.com/argoproj/argo-workflows/pull/17211)).
-- **Argo CD:** select resources to sync straight from the diff panel ([#28659](https://github.com/argoproj/argo-cd/pull/28659)).
-- **in-toto go-witness:** a PKCS#11 signer without cgo ([#840](https://github.com/in-toto/go-witness/pull/840)).
+## Platform engineering
 
-[All my open pull requests →](https://github.com/pulls?q=is%3Apr+is%3Aopen+author%3Aruslan-shaydullin+-user%3Aruslan-shaydullin)
+- Replaced Jinja2 and Ansible deployment workflows with versioned Helm charts and a shared rollback procedure. Built a pipeline that cut publication time in half.
+- Reduced private cloud resource consumption by 25% while maintaining a 99.9% service-level objective.
+- Operated Istio mutual TLS and authorization policies, rotated certificates, took production on-call shifts, and mentored seven engineers.
 
-## Production experience
+I use Go for upstream work and Python and Bash for automation. My infrastructure stack includes Terraform, AWS, OpenStack, Prometheus, and Grafana.
 
-- **Migration:** led the move of 100+ microservices from OpenShift to Kubernetes across 10 clusters serving 15,000+ RPS, with a zero-downtime production traffic cutover.
-- **Delivery:** replaced Jinja2/Ansible deployment flows with versioned Helm charts and unified rollback procedures; built a pipeline that halved publication time.
-- **Efficiency:** reduced private-cloud resource consumption by 25% while maintaining a 99.9% SLO.
-- **Operations:** Istio mTLS and authorization policies, TLS rotation, production on-call, blameless incident reviews, and mentoring seven engineers.
+## Tools I build
 
-## What I build
+- [helm-hook-preflight](https://github.com/ruslan-shaydullin/helm-hook-preflight) checks rendered charts for pre-install Jobs that depend on a ServiceAccount or Secret Helm creates too late. Runs offline.
+- [Ops reproductions](https://github.com/ruslan-shaydullin/ops-reproductions) contains runnable investigations of kube-bench authorization checks and Data Prepper metrics, with pinned versions and expected results.
+- [Contribution Notebook](https://github.com/ruslan-shaydullin/contribution-notebook) turns public GitHub activity into local Markdown reports using a read-only client.
+- [Crewboss](https://github.com/ruslan-shaydullin/crewboss) is my experimental framework for coordinating coding agents with role-based permissions and review gates.
 
-**[helm-hook-preflight](https://github.com/ruslan-shaydullin/helm-hook-preflight)**: an alpha Python CLI that reads a rendered Helm bundle and flags pre-install hook Jobs that depend on a ServiceAccount or Secret the chart creates too late for a fresh first install. Works offline, without cluster access. Listed in [Kubetools](https://github.com/collabnix/kubetools) under testing tools.
-
-**[Crewboss](https://github.com/ruslan-shaydullin/crewboss)**: an experimental framework for coordinating coding agents with role-based permissions, task orchestration, a web dashboard, and review/CI gates. The repository contains the reference runtime, tests, and architecture notes.
-
-**[Contribution Notebook](https://github.com/ruslan-shaydullin/contribution-notebook)**: a local Python CLI for collecting public GitHub activity, writing Markdown reports, and keeping contribution plans alongside evidence. Includes an offline demo, tests, and CI; GitHub access is read-only.
-
-**Quarter**: a personal finance app in development. Building the native iOS client with SwiftUI and SwiftData, a transactional outbox for sync retries, and budget indicators that compare spending with elapsed time. Source is currently private.
-
-## Reproducible investigations
-
-**[Ops reproductions](https://github.com/ruslan-shaydullin/ops-reproductions)** contains runnable examples from my community troubleshooting: kube-bench authorization checks with process fixtures, and Data Prepper metrics checked against an official container. Each example documents its pinned versions, expected results, and verification limits. [Investigation notes →](https://github.com/ruslan-shaydullin/ruslan-shaydullin/blob/main/CONTRIBUTIONS.md#reproducible-investigations)
-
-## Toolbox
-
-| Area | Tools |
-| :--- | :--- |
-| Platforms | Kubernetes, OpenShift, Docker, Istio, Linux |
-| Delivery & infrastructure | Helm, Terraform, Ansible, Jenkins, TeamCity, AWS, OpenStack |
-| Observability & data | Prometheus, Grafana, Elastic Stack, Kafka, PostgreSQL, Redis |
-| Code | Go for upstream contributions; Python, Bash, Groovy, Java, SQL |
-
-## Work with me
-
-Interested in Senior DevOps, SRE, and infrastructure roles: **remote from Kazakhstan** through B2B/EOR, or employer-sponsored relocation. English C1; Russian native.
-
-[Get in touch](mailto:shaydullin.r.d@outlook.com) · [Professional background on LinkedIn](https://www.linkedin.com/in/ruslan-shaydullin-80030a28b)
+Outside infrastructure, I’m building **Quarter**, a personal finance app for iOS. I use SwiftUI and SwiftData with a transactional outbox to retry sync operations.

@@ -1,131 +1,80 @@
 # Selected engineering contributions
 
-Implementation notes for my upstream work in Kubernetes delivery and observability. Status checked on **15 October 2026**; the linked pull requests are the current source of truth.
+[Back to my profile](https://github.com/ruslan-shaydullin) · [Merged pull requests](https://github.com/search?q=is%3Apr+is%3Amerged+author%3Aruslan-shaydullin+-user%3Aruslan-shaydullin+-user%3Astratch1989&type=pullrequests) · [Open pull requests](https://github.com/search?q=is%3Apr+is%3Aopen+author%3Aruslan-shaydullin+-user%3Aruslan-shaydullin+-user%3Astratch1989&type=pullrequests)
 
-[← Back to my profile](https://github.com/ruslan-shaydullin)
+These notes cover the failures I investigated, the changes we shipped, and how we tested them. I checked the release tags on 20 December 2026.
 
-## Flux helm-controller: rollback after a canceled health check
+## Argo Workflows · Recovering after a database outage
 
-**[fluxcd/helm-controller #1605](https://github.com/fluxcd/helm-controller/pull/1605) · merged 11 October 2026 · not yet in a release · Go**
+[PR #16905](https://github.com/argoproj/argo-workflows/pull/16905) · [4.1 backport](https://github.com/argoproj/argo-workflows/pull/18027) · [v4.1.8](https://github.com/argoproj/argo-workflows/blob/4ee94f32f0279ce125c8731d982f2d46c886bb1b/CHANGELOG.md#L40) · Go
 
-**Problem.** With the `CancelHealthCheckOnNewRevision` feature gate enabled and rollback remediation configured, a new revision canceled the running health check, and the rollback started in the same reconciliation. It applied the previous release, then waited on the already canceled interrupt context, failed with `context canceled`, and left a second failed release in Helm storage. The issue was reported by a user in [#1557](https://github.com/fluxcd/helm-controller/issues/1557).
+[Operators reported](https://github.com/argoproj/argo-workflows/issues/16771#issuecomment-6135590971) that a long database outage could leave completed workflows stuck in `Pending` for archiving. Even after the database recovered, the controller kept returning `session proxy is closed`. Those workflows were ineligible for TTL cleanup.
 
-**Implementation.** Before the rollback, the reconciler checks whether the object was enqueued again and requeues instead, the same way it already handles an error from `AtomicRelease`. The canceled upgrade is still recorded as failed. The next reconciliation upgrades if the chart or values changed, and otherwise rolls back on a fresh interrupt context. Uninstall remediation is not interrupted by the cancellation, so it keeps its current behavior.
+The proxy closed its old session before it had a working replacement. I [changed the order](https://github.com/argoproj/argo-workflows/commit/45146cdeb0122c84c29d7b55aae3d860d28e7701) so the old pool could recover on its own if every reconnect attempt failed. I also [moved connection attempts outside the lock](https://github.com/argoproj/argo-workflows/commit/d116f97dc9c4d2e379a525fffe675e4b09b37498) and made concurrent callers share a reconnect. During review, [isubasinghe refined cancellation and coordination](https://github.com/argoproj/argo-workflows/commit/b6c070425655671f4d87e95edd8ad0ec3839af13).
 
-**Validation in the PR.** Controller tests for rollback remediation after a new revision and after a reconcile request, a table test for uninstall remediation on install and upgrade, and a test with more canceled revisions than the history limit. Three review rounds with a Flux maintainer. The reporter tested the final build on a live cluster before the merge. A follow-up, [#1610](https://github.com/fluxcd/helm-controller/pull/1610), made two of the new tests wait for the release history, which removed a race that showed up with a 1 ms poll.
+The integration test stops and restarts PostgreSQL twice. It exercises retry exhaustion and caller cancellation, then checks that ordinary queries and transactions work again. The change addresses recovery. Detecting broken sessions is a separate part of [#16771](https://github.com/argoproj/argo-workflows/issues/16771).
 
-**Boundary.** Resources that exist only in the canceled release stay in the cluster after the next upgrade, where the failed rollback used to remove them.
+## Lance · Keeping full-text search results stable
 
-[Read the changes](https://github.com/fluxcd/helm-controller/pull/1605/files)
+[PR #9243](https://github.com/lance-format/lance/pull/9243) · [v15.0.0](https://github.com/lance-format/lance/releases/tag/v15.0.0) · Rust
 
-## Helm: GnuPG keybox support for provenance verification
+In the [reported examples](https://github.com/lance-format/lance/issues/9058), optimizing the index changed the top result from `alpha` to `beta`. The query and documents were identical. The only difference was whether newly appended rows had made it into the index.
 
-**[helm/helm #32281](https://github.com/helm/helm/pull/32281) · merged 23 August 2026 · released in Helm v4.3.0 · Go**
+I changed how the search engine collects BM25 statistics. It combines statistics from the index with the full set of unindexed documents before filtering candidates. That keeps the scoring corpus consistent as the index catches up.
 
-**Problem.** Chart provenance verification needed to read public keys from file-backed GnuPG `pubring.kbx` keyrings while preserving existing legacy-keyring behavior.
+The [reporter verified the example](https://github.com/lance-format/lance/pull/9243#issuecomment-5846245360) before merge. [Xuanwo added a regression test](https://github.com/lance-format/lance/commit/17cbb29a786a606cc1c66dd57fedc898edf617ee) with two indexed segments and an unindexed tail. This PR covers exact, single-column `Match` queries on append-only data with a prefilter or explicit fragment selection. [Follow-up work](https://github.com/lance-format/lance/pull/10362) extended the approach to unfiltered searches.
 
-**Implementation.** Added a keybox parser with record-offset and length checks, malformed-input rejection, and handling for ephemeral blobs. Kept the legacy `pubring.gpg` path and its precedence, with keybox fallback when that file is absent.
+## Flux helm-controller · Rollback after a canceled health check
 
-**Validation in the PR.** Parser, compatibility, and provenance-verification tests. Maintainer review included comparison with GnuPG source and a real keybox.
+[PR #1605](https://github.com/fluxcd/helm-controller/pull/1605) · [Test follow-up #1610](https://github.com/fluxcd/helm-controller/pull/1610) · [v1.7.0](https://github.com/fluxcd/helm-controller/blob/v1.7.0/CHANGELOG.md#L61-L62) · Go
 
-**Boundary.** This case study covers file-backed public keyboxes. It does not claim support for keyboxd's SQLite database or modern private-key storage/signing. The separate concatenated ASCII-armored keyring path received a follow-up defect report, so it is not the basis of the compatibility claim here.
+With `CancelHealthCheckOnNewRevision` enabled, a new revision can interrupt an upgrade’s health check. In [#1557](https://github.com/fluxcd/helm-controller/issues/1557), the controller then tried to roll back using the canceled context. Helm recorded a second failed release.
 
-[Read the changes](https://github.com/helm/helm/pull/32281/files)
+I made the reconciler check for a queued revision before starting rollback. The next reconciliation can apply a changed chart or values, or roll back with a fresh context. A genuine timeout still triggers rollback. Resources unique to the canceled release can remain in the cluster after a subsequent upgrade.
 
-## OpenTelemetry Collector: removing deprecated Elasticsearch exporter batching settings
+The reporter tested [an initial build](https://github.com/fluxcd/helm-controller/pull/1605#issuecomment-6097839718) on a live cluster and [checked the final build](https://github.com/fluxcd/helm-controller/pull/1605#issuecomment-6113950309). In #1610 I fixed a race in two tests. The controller writes conditions and release history separately, so the tests now wait for both.
 
-**[open-telemetry/opentelemetry-collector-contrib #50507](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/50507) · merged 29 September 2026 · released in v0.162.0 · Go**
+## Helm · GnuPG keybox support for provenance verification
 
-**Problem.** The Elasticsearch exporter had already moved its batching to the Collector's `sending_queue` ([#42767](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/42767)), but it still accepted the deprecated `flush` and `num_workers` options and converted them automatically. The code owners kept [#42718](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/42718) open from September 2025 to track removing them.
+[PR #32281](https://github.com/helm/helm/pull/32281) · [v4.3.0](https://github.com/helm/helm/releases/tag/v4.3.0) · [Helm documentation](https://github.com/helm/helm-www/blob/e1ca2b8dcda3bc39869c934ee0aad01cc575a4ac/docs/topics/provenance.mdx#L62-L66) · Go
 
-**Implementation.** Removed both options, their conversion into `sending_queue`, and the exported `Config.Flush`, `Config.NumWorkers`, and `FlushSettings` Go APIs. The exporter's HTTP client settings are squashed into its config with custom unmarshaling, so the Collector would not report the old keys as unknown on its own; the exporter now rejects them explicitly. Regenerated `config.schema.yaml` and added a breaking changelog entry for users and API consumers.
+Helm users with a file-backed GnuPG keybox had to convert their public keys before verifying chart signatures. I added a reader for `pubring.kbx` and preserved the existing preference for `pubring.gpg` when both files exist.
 
-**Validation in the PR.** Configuration tests for both removed keys, the component test suite, and the API compatibility check. Approved by an exporter code owner and two other reviewers.
+The tests cover malformed records, legacy keyrings, and chart verification. [TerryHowe checked the implementation against a real keybox](https://github.com/helm/helm/pull/32281#pullrequestreview-5002366795). The change covers file-backed public keyrings. GnuPG’s `keyboxd` database and private signing keys are outside its scope.
 
-**Boundary.** This removes deprecated configuration; it does not change batching. `sending_queue` defaults and runtime behavior stay the same, and the README keeps the mapping from the old options to their replacements.
+## OpenTelemetry Collector · Two failures during partial reload
 
-[Read the changes](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/50507/files)
+[Shared receivers #16188](https://github.com/open-telemetry/opentelemetry-collector/pull/16188) · [v0.166.0](https://github.com/open-telemetry/opentelemetry-collector/releases/tag/v0.166.0) · Go
 
-## KubeAI: Ollama startup probe that prepares the model
+**Trace ingestion stopped when metrics changed.** Removing `otlp` from a metrics pipeline could shut down the instance still serving traces. The graph tracked a node per signal, while the receiver could share one instance across signals.
 
-**[kubeai-project/kubeai #733](https://github.com/kubeai-project/kubeai/pull/733) · merged 29 September 2026 · released in v0.23.5 · Go**
+I changed the graph to rebuild all running nodes with the same receiver ID together. The regression test models a shared receiver’s lifecycle. Receivers that use separate instances also restart the other signals under that ID.
 
-**Problem.** After an earlier command-injection fix ([#656](https://github.com/kubeai-project/kubeai/pull/656)), the Ollama startup probe passed its command words as separate arguments after `bash -c`. Bash then ran `/bin/ollama` with no arguments, which exits successfully, so a Pod could become Ready without the model being pulled, aliased, or preloaded. Users reported `404 model not found` for `pvc://` models in [#721](https://github.com/kubeai-project/kubeai/issues/721).
+[Shutdown during fallback #16187](https://github.com/open-telemetry/opentelemetry-collector/pull/16187) · [v0.165.0](https://github.com/open-telemetry/opentelemetry-collector/releases/tag/v0.165.0) · Go
 
-**Implementation.** The probe now runs one fixed script and receives model references as quoted positional arguments after `--`, so the protection from #656 stays in place. A failed pull, alias, or preload step stops the probe. Existing handling of `pull=false`, PVC sources, insecure pulls, embedding-only models, and probe timings is unchanged.
+**A failed build could panic during cleanup.** A receiver that fails to build leaves a graph node without a component. I changed `ShutdownAll` to skip those nodes and shut down the remaining components. The Collector can then fall back to a full reload. I tested the shutdown path in the graph and the fallback in the Collector.
 
-**Validation in the PR.** Regression tests execute the generated probe and check argument order, repeated runs, and each failure point. The CPU PVC end-to-end test now checks the alias, the preload, and a successful completion on every replica. I also ran it on local Kind clusters with Ollama 0.11.11 and 0.32.15.
+## Other merged work
 
-**Boundary.** Testing covered functional CPU serving with a small model. The reporter's 27B GPU setup was not tested, and the change makes no claim about model quality or performance.
+| Change | Result | Version |
+| :--- | :--- | :--- |
+| [KubeAI #733](https://github.com/kubeai-project/kubeai/pull/733) | Fixed an Ollama startup probe that could pass without preparing the model. The regression tests execute the generated script. I exercised the PVC path on local CPU clusters. | [v0.23.5](https://github.com/kubeai-project/kubeai/releases/tag/v0.23.5) |
+| [Flux CLI #5885](https://github.com/fluxcd/flux2/pull/5885) | Added `--add-ignore-paths` to extend exclusion patterns for artifact builds, pushes, and diffs. The existing `--ignore-paths` flag still replaces the defaults. | [v2.10.0](https://github.com/fluxcd/flux2/releases/tag/v2.10.0) |
+| [Flux source-controller #2127](https://github.com/fluxcd/source-controller/pull/2127) | Forwarded the OCI revision annotation in [event metadata](https://github.com/fluxcd/source-controller/blob/v1.10.0/docs/spec/v1/ocirepositories.md#L1025-L1030) so notification consumers can link artifacts to source commits. | [v1.10.0](https://github.com/fluxcd/source-controller/releases/tag/v1.10.0) |
+| [OpenTelemetry Contrib #50507](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/50507) | Removed deprecated `flush` and `num_workers` settings from the Elasticsearch exporter. Old configurations now fail validation. The defaults for `sending_queue` are unchanged. | [v0.162.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/releases/tag/v0.162.0) |
+| [Helm #32744](https://github.com/helm/helm/pull/32744) | Updated golangci-lint after Go 1.27.2 broke type checking in CI. The release branch received a [cherry-pick](https://github.com/helm/helm/commit/3a376b2917d335edcbc714c0b3770442255ec9af). | [v4.3.1](https://github.com/helm/helm/releases/tag/v4.3.1) |
+| [OpenTelemetry Contrib #49676](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/49676) | Removed temporary HTTP client overrides from the Simple Prometheus receiver test fixture. | [v0.160.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/releases/tag/v0.160.0) |
+| [Kubetools #427](https://github.com/collabnix/kubetools/pull/427) | Added [helm-hook-preflight](https://github.com/ruslan-shaydullin/helm-hook-preflight) to the testing tools directory. | Directory entry |
 
-[Read the changes](https://github.com/kubeai-project/kubeai/pull/733/files)
+## Prometheus · Co-authored change
 
-## Flux source-controller: OCI origin revisions in events
+[Commit 09a4da8](https://github.com/prometheus/prometheus/commit/09a4da8ba9953928af7b1bcc286217ceecefcb22) · [v3.17.0](https://github.com/prometheus/prometheus/releases/tag/v3.17.0) · Go
 
-**[fluxcd/source-controller #2127](https://github.com/fluxcd/source-controller/pull/2127) · merged 26 August 2026 · not yet in a release · Go**
-
-**Problem.** Notification consumers needed the source revision associated with an OCI artifact to correlate artifact events with source commits.
-
-**Implementation.** Copies a nonempty `org.opencontainers.image.revision` annotation into `source.toolkit.fluxcd.io/originRevision` metadata on `NewArtifact` and recovery `Succeeded` events. The existing artifact revision remains intact; a source URL is not required.
-
-**Validation in the PR.** Controller tests and documentation for the event metadata behavior.
-
-**Boundary.** Metadata is available when the OCI revision annotation is present and nonempty. It is correlation data, not proof of which code is running in an environment.
-
-[Read the changes](https://github.com/fluxcd/source-controller/pull/2127/files)
-
-## Flux CLI: additive artifact ignore patterns
-
-**[fluxcd/flux2 #5885](https://github.com/fluxcd/flux2/pull/5885) · merged 9 July 2026 · not yet in a release · Go**
-
-**Problem.** Excluding additional files from OCI artifacts required a way to extend the existing ignore set while keeping the established replacement flag behavior.
-
-**Implementation.** Added `--add-ignore-paths` to `build artifact`, `push artifact`, and `diff artifact`. Additional patterns append to the defaults, or to the explicit override if `--ignore-paths` is also supplied.
-
-**Validation in the PR.** Tests for flag combinations and pattern composition.
-
-**Boundary.** Using both flags does not restore defaults replaced by `--ignore-paths`; pattern order is preserved.
-
-[Read the changes](https://github.com/fluxcd/flux2/pull/5885/files)
-
-## OpenTelemetry Collector: receiver test maintenance
-
-**[open-telemetry/opentelemetry-collector-contrib #49676](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/49676) · merged 22 August 2026 · released in v0.160.0 · Go**
-
-Removed temporary HTTP-client overrides from a Simple Prometheus receiver test fixture. This was a small test cleanup: four lines removed, with no production behavior change.
-
-[Read the changes](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/49676/files)
-
-## Helm: CI lint fix for Go 1.27.2
-
-**[helm/helm #32744](https://github.com/helm/helm/pull/32744) · merged 14 October 2026 · CI only · Go tooling**
-
-The lint workflow had started to resolve Go 1.27.2, which golangci-lint v2.13.1 could not read, so the job failed in typecheck on files a PR did not touch. I reproduced it on main, confirmed v2.14.0 passes with the existing config, and bumped the version in `.github/env`. One line, no change to Helm itself.
-
-[Read the changes](https://github.com/helm/helm/pull/32744/files)
+After a restart, the scrape cache can reuse label sets already held in storage, avoiding duplicate copies. [bwplotka’s PR #20318](https://github.com/prometheus/prometheus/pull/20318) built on [my earlier patch](https://github.com/prometheus/prometheus/pull/20063). The merged commit credits me as a co-author.
 
 ## Reproducible investigations
 
-These examples accompany my community answers. They document local investigations,
-with runnable checks and explicit limits; publication is not evidence that the
-asker's deployment was fixed or that an answer was accepted.
+These are local reproductions of questions from the community. Each example includes pinned versions, expected results, and the limits of the test.
 
-| Investigation | Reproduce it | Community answer |
-| :--- | :--- | :--- |
-| **kube-bench authorization checks**: run the upstream evaluator against process fixtures to inspect how flag-based checks handle file-based authorization configuration. This does not assess a live cluster. | [Source, fixtures, and expected results](https://github.com/ruslan-shaydullin/ops-reproductions/tree/main/kube-bench-2141) | [kube-bench #2141](https://github.com/aquasecurity/kube-bench/discussions/2141#discussioncomment-18366686) |
-| **Data Prepper metrics endpoints**: send three events through an HTTP → grok → stdout pipeline in a pinned official container, then compare metric series and pipeline counters exposed by two endpoint paths. | [Container example and expected results](https://github.com/ruslan-shaydullin/ops-reproductions/tree/main/data-prepper-7109) | [Data Prepper #7109](https://github.com/opensearch-project/data-prepper/discussions/7109#discussioncomment-18366691) |
-
-## Work in review
-
-These pull requests were **open**, not merged, at the status check above:
-
-- [OpenTelemetry Collector #16186](https://github.com/open-telemetry/opentelemetry-collector/pull/16186), [#16187](https://github.com/open-telemetry/opentelemetry-collector/pull/16187), [#16188](https://github.com/open-telemetry/opentelemetry-collector/pull/16188): partial receiver reload fixes
-- [cert-manager #9481](https://github.com/cert-manager/cert-manager/pull/9481): `spec.deletionPolicy` on Certificate
-- [Argo Workflows #17211](https://github.com/argoproj/argo-workflows/pull/17211): pod status finalizer release order
-- [Argo CD #28659](https://github.com/argoproj/argo-cd/pull/28659): sync selected resources from the diff panel
-- [in-toto go-witness #840](https://github.com/in-toto/go-witness/pull/840): PKCS#11 signer without cgo
-- [Helm #32743](https://github.com/helm/helm/pull/32743): CLI command registration for legacy plugins with downloaders
-
-[All my open pull requests →](https://github.com/pulls?q=is%3Apr+is%3Aopen+author%3Aruslan-shaydullin+-user%3Aruslan-shaydullin)
-
-Merge status and release availability are separate. Release versions above were checked against each project's published tags on the status date; changes marked "not yet in a release" are merged to the main branch only.
+- **kube-bench.** [Run the evaluator against process fixtures](https://github.com/ruslan-shaydullin/ops-reproductions/tree/main/kube-bench-2141) to see how flag-based checks handle file-based authorization configuration. [Discussion #2141](https://github.com/aquasecurity/kube-bench/discussions/2141#discussioncomment-18366686)
+- **Data Prepper.** [Send three events through a containerized pipeline](https://github.com/ruslan-shaydullin/ops-reproductions/tree/main/data-prepper-7109) and compare the counters exposed by two metrics endpoints. [Discussion #7109](https://github.com/opensearch-project/data-prepper/discussions/7109#discussioncomment-18366691)
